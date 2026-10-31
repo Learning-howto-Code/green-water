@@ -6,6 +6,7 @@ import neopixel_spi as neopixel # type: ignore
 from picamera2 import Picamera2
 import cv2 as cv
 from datetime import datetime
+import signal, sys
 #uses GPIO23(16)
 # solenoid= gpiozero.LED(16)
 # solenoid.on()
@@ -29,7 +30,7 @@ time.sleep(1)
 ctx=zmq.Context()
 sock=ctx.socket(zmq.REP)#answers when pi asks
 sock.bind("tcp://*:5555")
-sock.bind("ipc://*:5555 ")
+sock.bind("ipc:///tmp/if_water_camera ")
 
 time.sleep(1)#must wait for everything to start up, otherwise colors are wonky
 
@@ -74,7 +75,7 @@ timer = time.monotonic()
 #     else:
 #         sock.send_string(valve_true)
 #         return valve_true
-
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so `kill`/systemd stop still runs finally
 try:
     while True:
         message = sock.recv().decode()#waits for request
@@ -87,7 +88,8 @@ try:
         # time.sleep(.5)
         
 finally:
-    sock.close()
+    sock.close(linger=0)
+    ctx.term()
     picam2.close()
     pixels.deinit()
     # solenoid.off()

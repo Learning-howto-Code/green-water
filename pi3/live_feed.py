@@ -10,7 +10,7 @@ from threading import Condition
 import zmq
 
 PORT = 8001
-CAMERA = "tcp://localhost:5555" #send_img.py
+CAMERA = CAMERA = "ipc:///tmp/if_water_camera" # send_img.py
 FPS = 10
 
 PAGE = """\
