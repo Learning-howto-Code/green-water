@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Water recorder</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #222; background: #faf9f7; }
+  main { max-width: 26rem; margin: auto; }
+  h1 { font-size: 1.4rem; }
+  #feeds { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+  figure { margin: 0; }
+  .view { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #222; color: #ccc; }
+  .view img { width: 100%; display: none; }
+  .live .view img { display: block; }
+  .live .view span { display: none; }
+  h2 { font-size: 1.1rem; margin: 2rem 0 .5rem; }
+  label { display: block; margin: .75rem 0; }
+  select, button { font: inherit; width: 100%; padding: .6rem; border: 1px solid #bbb; border-radius: 6px; background: #fff; color: inherit; }
+  button { margin-top: .5rem; cursor: pointer; }
+  #record { background: #b3261e; border-color: #b3261e; color: #fff; }
+  button:disabled, select:disabled { opacity: .5; cursor: default; }
+  .folder { display: flex; gap: .6rem; align-items: center; margin: .4rem 0; }
+  .folder span:last-child { margin-left: auto; color: #666; }
+  #status { padding: .75rem; border-radius: 6px; background: #eceae5; overflow-wrap: anywhere; }
+  #status.error { background: #fbe4e2; color: #8c1d18; }
+</style>
+</head>
+<body>
+<h1>Water recorder</h1>
+<div id="feeds">
+  <figure data-pi="pi5"><div class="view"><img alt="Live view from the Pi 5 camera"><span>Connecting…</span></div><figcaption>Pi 5</figcaption></figure>
+  <figure data-pi="pi3"><div class="view"><img alt="Live view from the Pi 3 camera"><span>Connecting…</span></div><figcaption>Pi 3</figcaption></figure>
+</div>
+<main>
+<p id="status" role="status">Connecting…</p>
+
+<label>Water source <select id="source"></select></label>
+<label>Time <select id="minutes"></select></label>
+<button id="record" disabled>Record</button>
+
+<h2>Sync to Mac</h2>
+<div id="folders"></div>
+<button id="sync" disabled>Sync selected folders</button>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let busy = true;
+for (let m = 1; m <= 10; m++) $("minutes").add(new Option(m === 1 ? "1 minute" : `${m} minutes`, m));
+
+const selected = () => [...document.querySelectorAll("#folders input:checked")].map(i => i.value);
+
+function updateButtons() {
+  $("record").disabled = $("source").disabled = $("minutes").disabled = busy;
+  $("sync").disabled = busy || !selected().length;
+}
+
+function showStatus(text, error) {
+  if ($("status").textContent !== text) $("status").textContent = text;
+  $("status").className = error ? "error" : "";
+}
+
+function buildFolders(folders) {
+  for (const f of folders) {
+    $("source").add(new Option(f.label, f.id));
+    const row = document.createElement("label");
+    row.className = "folder";
+    row.innerHTML = `<input type="checkbox" value="${f.id}"><span>${f.label}</span><span></span>`;
+    $("folders").append(row);
+  }
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch("/status")).json();
+    if (!$("source").length) buildFolders(s.folders);
+    s.folders.forEach((f, i) => {
+      const row = $("folders").children[i];
+      row.lastChild.textContent = f.zips === 1 ? "1 recording" : `${f.zips} recordings`;
+      row.firstChild.disabled = !f.zips;
+    });
+    busy = s.busy;
+    const left = s.seconds_left;
+    const clock = left === null ? "" : `: ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
+    showStatus(s.message + clock, s.error);
+  } catch {
+    busy = true;
+    showStatus("Can't reach the Pi 5. Retrying…", true);
+  }
+  updateButtons();
+}
+
+async function post(url, body) {
+  busy = true;
+  updateButtons();
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) alert((await r.json()).error);
+  } catch {}
+  refresh();
+}
+
+$("record").onclick = () => post("/record", { source: $("source").value, minutes: +$("minutes").value });
+$("sync").onclick = () => post("/sync", { folders: selected() });
+$("folders").onchange = updateButtons;
+
+// Asks for the next image only after the last one arrives, so a slow connection
+// lowers the frame rate instead of making the feed fall behind.
+function startFeed(figure) {
+  const img = figure.querySelector("img");
+  let asked;
+  function next() {
+    if (document.hidden) return setTimeout(next, 500);
+    asked = performance.now();
+    img.src = `/frame/${figure.dataset.pi}?${Date.now()}`;
+  }
+  img.onload = () => {
+    figure.className = "live";
+    setTimeout(next, Math.max(0, asked + 100 - performance.now()));
+  };
+  img.onerror = () => {
+    figure.className = "";
+    figure.querySelector("span").textContent = "No image. Retrying…";
+    setTimeout(next, 2000);
+  };
+  next();
+}
+document.querySelectorAll("#feeds figure").forEach(startFeed);
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
