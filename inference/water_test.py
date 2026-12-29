@@ -1,6 +1,5 @@
 from tkinter import W
 
-from picamera2 import Picamera2 # type: ignore
 from time import sleep
 import time
 from datetime import date, datetime
@@ -9,8 +8,6 @@ import cv2 as cv
 import tflite_runtime.interpreter as tflite # type: ignore
 import sys
 import os
-import board
-import neopixel_spi as neopixel # type: ignore
 import json
 import subprocess
 import psutil
@@ -30,23 +27,10 @@ context = zmq.Context()
 socket = context.socket(zmq.REQ)
 socket.connect("tcp://10.10.10.2:5555")
 
-#turns on light
-#Pins 5v=2, GND=6, DIN=19
-pixels = neopixel.NeoPixel_SPI(
-    board.SPI(), 24, brightness=1.0, auto_write=False, pixel_order=neopixel.GRB
-)
+#pi5/send_img.py owns the pi5 camera and light, this asks it for images
+camera = context.socket(zmq.REQ)
+camera.connect("ipc:///tmp/if_water_camera")
 
-pixels.fill((220, 240, 120))
-pixels.show()  # commit/send to LEDs
-time.sleep(1)
-print("light on")
-#instantiates camera
-picam2 = Picamera2()
-config = picam2.create_video_configuration(main={"size": (640, 360), "format":"RGB888"}, buffer_count=4)
-picam2.configure(config)
-picam2.start()
-
-time.sleep(1)
 iw_interpreter = tflite.Interpreter(iw_model)
 iw_interpreter.allocate_tensors()
 iw_input_details = iw_interpreter.get_input_details()
@@ -65,9 +49,9 @@ p_output_details = p_interpreter.get_output_details()
 
 def take_pic():
     global pre
-    frame = picam2.capture_array()
-    img = cv.cvtColor(frame, cv.COLOR_BGR2RGB)
-    img = frame
+    camera.send_string("need image")
+    jpg, stamp = camera.recv_multipart()
+    img = cv.imdecode(np.frombuffer(jpg, np.uint8), cv.IMREAD_COLOR)
     pre = img.copy()
     img = cv.resize(img, (224, 224))
     return img, pre
@@ -152,7 +136,4 @@ try:
                     
         time.sleep(1)
 finally:
-    picam2.close()
-    pixels.fill((0, 0, 0))
-    pixels.show()
     print("cleanly shut down")
