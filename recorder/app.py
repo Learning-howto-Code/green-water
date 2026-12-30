@@ -65,26 +65,48 @@ def start_job(job, *args):
     return jsonify(status)
 
 
+def pi3_address():
+    """Returns the Pi 3's Ethernet address, or its Tailscale one if the cable is unplugged."""
+    try:
+        plugged_in = Path("/sys/class/net/eth0/carrier").read_text().strip() == "1"
+    except OSError:  # eth0 is turned off
+        plugged_in = False
+    return "tcp://10.10.10.2:5555" if plugged_in else "tcp://100.72.46.73:5555"
+
+
 class Camera:
     """Gets images from the send_img.py script that owns a Pi's camera."""
 
-    def __init__(self, name, address):
+    def __init__(self, name, get_address):
         self.name = name
+        self.get_address = get_address  # called before each request, because it can change
         self.lock = threading.Lock()
         self.jpg = None
         self.received_at = float("-inf")
+        self.address = None
+        self.socket = None
+
+    def connect(self, address):
+        if self.socket:
+            self.socket.close()
         self.socket = zmq.Context.instance().socket(zmq.REQ)
         self.socket.setsockopt(zmq.LINGER, 0)
         self.socket.setsockopt(zmq.RCVTIMEO, 5000)  # the Pi 5's light takes 2 s to settle
         # Allow a new request after one times out, and ignore the late reply.
         self.socket.setsockopt(zmq.REQ_RELAXED, 1)
         self.socket.setsockopt(zmq.REQ_CORRELATE, 1)
+        # After replugging, a first attempt can go out over Wi-Fi and hang. Give up and retry.
+        self.socket.setsockopt(zmq.CONNECT_TIMEOUT, 1000)
         self.socket.connect(address)
+        self.address = address
 
     def get_image(self, max_age=0):
         """Returns a JPEG, reusing the last one if it is under max_age seconds old."""
         with self.lock:
             if time.monotonic() - self.received_at >= max_age:
+                address = self.get_address()
+                if address != self.address:
+                    self.connect(address)
                 # send_img.py's timestamp is unused: the Pi 3's clock is off.
                 self.socket.send_string("need image")
                 self.jpg, _ = self.socket.recv_multipart()
@@ -93,8 +115,8 @@ class Camera:
 
 
 CAMERAS = {
-    "pi5": Camera("Pi 5", "ipc:///tmp/if_water_camera"),
-    "pi3": Camera("Pi 3", "tcp://10.10.10.2:5555"),  # over the Ethernet cable
+    "pi5": Camera("Pi 5", lambda: "ipc:///tmp/if_water_camera"),
+    "pi3": Camera("Pi 3", pi3_address),
 }
 
 
