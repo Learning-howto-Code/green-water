@@ -11,6 +11,7 @@ import board
 import cv2 as cv
 import neopixel_spi as neopixel # type: ignore
 import zmq
+from libcamera import Transform # type: ignore
 from picamera2 import Picamera2 # type: ignore
 
 LIGHT_OFF_AFTER = 30 # seconds without a request
@@ -27,7 +28,10 @@ light_on = False
 
 try:
     #picamera2's "RGB888" is BGR in memory, which is what opencv expects
-    config = picam2.create_video_configuration(main={"size": (640, 360), "format": "RGB888"}, buffer_count=4)
+    #the camera is mounted upside down, and hflip+vflip rotates the image 180
+    config = picam2.create_video_configuration(
+        main={"size": (640, 360), "format": "RGB888"}, transform=Transform(hflip=1, vflip=1), buffer_count=4
+    )
     picam2.configure(config)
     picam2.start()
     sock.bind("tcp://*:5555") # other machines
