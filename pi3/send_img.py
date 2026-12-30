@@ -13,24 +13,34 @@ import signal, sys
 # solenoid.off()
 
 
+#keep these the same in pi3/send_img.py and pi5/send_img.py so the images match for training
+#auto exposure and white balance are off because each camera would pick its own values
+LIGHT_BRIGHTNESS = 0.2
+CAMERA_CONTROLS = {
+    "AeEnable": False, "ExposureTime": 32876, "AnalogueGain": 16.0,
+    "AwbEnable": False, "ColourGains": (2.81, 1.42),
+}
+
 #sets up neopixel ring
 pixels = neopixel.NeoPixel_SPI(
-    board.SPI(), 24, brightness=1.0, auto_write=False, pixel_order=neopixel.GRB
+    board.SPI(), 24, brightness=LIGHT_BRIGHTNESS, auto_write=False, pixel_order=neopixel.GRB
 )
 pixels.fill((220, 240, 120))
 pixels.show()
 
 time.sleep(1)
 #sets up camera
-picam2 = Picamera2()
-config = picam2.create_video_configuration(main={"size": (640, 360)}, buffer_count=4)
+tuning = Picamera2.load_tuning_file("imx708_wide.json")
+Picamera2.find_tuning_algo(tuning, "rpi.contrast")["ce_enable"] = 0 # no per-scene contrast
+picam2 = Picamera2(tuning=tuning)
+config = picam2.create_video_configuration(main={"size": (640, 360)}, buffer_count=4, controls=CAMERA_CONTROLS)
 picam2.configure(config)
 picam2.start()
 time.sleep(1)
 ctx=zmq.Context()
 sock=ctx.socket(zmq.REP)#answers when pi asks
 sock.bind("tcp://*:5555")
-sock.bind("ipc:///tmp/if_water_camera ")
+sock.bind("ipc:///tmp/if_water_camera")
 
 time.sleep(1)#must wait for everything to start up, otherwise colors are wonky
 
