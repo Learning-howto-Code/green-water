@@ -17,7 +17,7 @@ from picamera2 import Picamera2 # type: ignore
 
 LIGHT_OFF_AFTER = 30 # seconds without a request
 
-#keep these the same in pi3/send_img.py and pi5/send_img.py so the images match for training
+#keep these the same in pi3/send_img.py and pi5/send_img.py, except AnalogueGain, so the images match for training
 #auto exposure and white balance are off because each camera would pick its own values
 LIGHT_BRIGHTNESS = 0.2
 CAMERA_CONTROLS = {

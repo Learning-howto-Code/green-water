@@ -13,11 +13,12 @@ import signal, sys
 # solenoid.off()
 
 
-#keep these the same in pi3/send_img.py and pi5/send_img.py so the images match for training
+#keep these the same in pi3/send_img.py and pi5/send_img.py, except AnalogueGain, so the images match for training
 #auto exposure and white balance are off because each camera would pick its own values
 LIGHT_BRIGHTNESS = 0.2
 CAMERA_CONTROLS = {
-    "AeEnable": False, "ExposureTime": 32876, "AnalogueGain": 16.0,
+    "AeEnable": False, "ExposureTime": 32876,
+    "AnalogueGain": 10.7, # lower than the pi5's 16 because this pipe reflects more light
     "AwbEnable": False, "ColourGains": (2.81, 1.42),
 }
 
