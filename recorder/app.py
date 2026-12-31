@@ -135,24 +135,29 @@ def record_camera(pi, folder, start, seconds):
 
 def record(source, minutes):
     seconds = minutes * 60
-    set_status("Starting both cameras…")
-    for camera in CAMERAS.values():
+    set_status("Starting the cameras…")
+    live, skipped = [], []
+    for pi, camera in CAMERAS.items():
         try:
             camera.get_image()
+            live.append(pi)
         except zmq.Again:
-            raise RuntimeError(f"The {camera.name} is not sending images. Is its send_img.py running?")
+            skipped.append(camera.name)
+    if not live:
+        raise RuntimeError("No camera is sending images. Is send_img.py running on the Pis?")
 
     name = f"{source}_{datetime.now():%Y-%m-%d_%H-%M-%S}"
     staging = STAGING / name
-    for pi in CAMERAS:
+    for pi in live:
         (staging / pi).mkdir(parents=True)
 
     # From here on, keep whatever was recorded and report what went wrong.
-    problems = []
-    set_status(f"Recording {SOURCES[source].lower()}", ends_at=time.time() + seconds)
+    problems = [f"Skipped the {camera}: it was not sending images" for camera in skipped]
+    note = "".join(f" (skipping the {camera}, no images)" for camera in skipped)
+    set_status(f"Recording {SOURCES[source].lower()}{note}", ends_at=time.time() + seconds)
     start = time.monotonic()
     with ThreadPoolExecutor() as pool:
-        jobs = {pi: pool.submit(record_camera, pi, staging / pi, start, seconds) for pi in CAMERAS}
+        jobs = {pi: pool.submit(record_camera, pi, staging / pi, start, seconds) for pi in live}
     for pi, job in jobs.items():
         if job.exception():
             app.logger.error("%s recording failed", pi, exc_info=job.exception())
@@ -162,7 +167,7 @@ def record(source, minutes):
     counts = {}
     partial = STAGING / f"{name}.zip"
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED) as z:  # JPEGs do not compress
-        for pi in CAMERAS:
+        for pi in live:
             images = sorted((staging / pi).glob("*.jpg"))
             counts[pi] = len(images)
             for image in images:
@@ -175,7 +180,8 @@ def record(source, minutes):
     for pi, count in counts.items():
         if count < seconds * FPS:
             problems.append(f"The {CAMERAS[pi].name} missed {seconds * FPS - count} images")
-    saved = f"Saved {name}.zip ({counts['pi5']} images from the Pi 5, {counts['pi3']} from the Pi 3)"
+    totals = ", ".join(f"{count} images from the {CAMERAS[pi].name}" for pi, count in counts.items())
+    saved = f"Saved {name}.zip ({totals})"
     return ". ".join([saved, *problems]), bool(problems)
 
 
